@@ -4,10 +4,8 @@ import { load, modeOf } from "./store.js";
 const $ = (id) => document.getElementById(id);
 
 let tree = [];
-let watched = new Set(); // 監視中のブックマーク ID。押した時点で background に保存を頼む
-let modes = {}; // ブックマークごとの書き換える条件(store.js の modes)
-
-// ---- 部品 ----
+let watched = new Set();
+let modes = {};
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -19,8 +17,6 @@ function span(className, text) {
   return el("span", { className, textContent: text });
 }
 
-// ブラウザがキャッシュしているファビコン(ブックマークバーと同じもの)。favicon 権限が要る。
-// 一度も開いたことのないサイトは既定の地球儀アイコンになる。高解像度の画面向けに 32px を 16px で表示する。
 function favicon(url) {
   return el("img", {
     className: "favicon",
@@ -38,10 +34,9 @@ const FOLDER_SVG = `<svg class="node-icon" viewBox="0 0 24 24" width="16" height
 
 const REMOVE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 
-// tree を引きやすくした索引。フォルダの子孫のブックマーク、フォルダ直下の要素
-let descendantsOf = new Map(); // folderId -> bookmarkId[]
-let childrenOf = new Map(); // folderId | null -> entry[](null は最上位のフォルダ)
-let bookmarkOf = new Map(); // bookmarkId -> entry
+let descendantsOf = new Map();
+let childrenOf = new Map();
+let bookmarkOf = new Map();
 
 function indexHierarchy() {
   descendantsOf = new Map();
@@ -62,10 +57,6 @@ function indexHierarchy() {
   }
 }
 
-// ---- 監視の切り替えと Undo / Redo ----
-// 監視を変える操作(ブックマークを押す・すべて選択/解除・一覧の ×)はすべて changeWatched を通し、
-// 操作前の写しを積む。この画面を開いている間だけの履歴。
-
 const HISTORY_LIMIT = 200;
 const undoStack = [];
 const redoStack = [];
@@ -74,10 +65,6 @@ function save() {
   return send({ type: "setWatched", ids: [...watched] });
 }
 
-// 保存は background に頼み、{ ok: true } の返事で確かめる。返事がなければ(拡張を更新したのに再読み込みしておらず、
-// 古い service worker がメッセージを知らない・拡張が無効になった等)画面に出し、保存されている状態に戻す。
-// 頼んでいる間は storage の変更通知を取り込まない: 前の保存の通知が遅れて届くと選択が一瞬古くなり、
-// そこで次を押すと直前の選択が消えるため。全部の返事が来たら storage と突き合わせる。
 let pendingSaves = 0;
 
 async function send(message) {
@@ -134,7 +121,6 @@ function redo() {
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
 
-// ⌘Z / ⇧⌘Z(Windows などは Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y)
 document.addEventListener("keydown", (ev) => {
   if (!(ev.metaKey || ev.ctrlKey) || ev.altKey) return;
   if (ev.target.closest("input, textarea")) return;
@@ -149,7 +135,6 @@ function toggleBookmark(id) {
   changeWatched((w) => (w.has(id) ? w.delete(id) : w.add(id)));
 }
 
-// まとめて選択する。全部選択済みなら全部解除する
 function toggleAll(ids) {
   changeWatched((w) => {
     const all = ids.length > 0 && ids.every((id) => w.has(id));
@@ -157,7 +142,6 @@ function toggleAll(ids) {
   });
 }
 
-// 押すと選択/解除が切り替わるボタン。選択中は枠とハイライトで示す(チェックボックスは使わない)
 function pickButton(className, kind, id, onClick) {
   const b = el("button", { type: "button", className });
   b.dataset.kind = kind;
@@ -166,13 +150,8 @@ function pickButton(className, kind, id, onClick) {
   return b;
 }
 
-// ---- ブックマークバー ----
-// ブラウザ上部のブックマークバーをそのまま再現する(bookmark-set-opener の編集画面と同じ)。
-// ブックマーク バー(id "1")の中身を横に並べ、ほかの最上位フォルダ(その他のブックマーク等)は右端に置く。
-// ブックマークは押すと選択/解除。フォルダは押すとドロップダウンのメニューを開き、サブフォルダは右にサブメニューを出す。
-// 入りきらない分はブラウザと同じく右端の「»」にしまい、押すとフォルダと同じメニューで出す。
-const OVERFLOW = "overflow"; // 「»」のメニューの folderId の代わり
-let overflowEntries = []; // 「»」にしまったもの(バーの並び順)
+const OVERFLOW = "overflow";
+let overflowEntries = [];
 
 function renderBar() {
   closeMenus(0);
@@ -191,7 +170,6 @@ function renderBar() {
   barObserver.observe(bar);
 }
 
-// 幅が変わるたびに、バーに収まる分だけ出す。収まらないものから後ろは全部「»」へ(ブラウザと同じく途中を飛ばさない)
 const barObserver = new ResizeObserver(() => layoutBar());
 
 function layoutBar() {
@@ -202,7 +180,7 @@ function layoutBar() {
   for (const c of chips) c.hidden = false;
   more.hidden = true;
   if (items.scrollWidth > items.clientWidth) {
-    more.hidden = false; // 「»」の分だけ狭くなってから測り直す
+    more.hidden = false;
     const limit = items.getBoundingClientRect().right;
     const first = chips.findIndex((c) => c.getBoundingClientRect().right > limit);
     for (const c of chips.slice(first)) c.hidden = true;
@@ -211,7 +189,6 @@ function layoutBar() {
   const hidden = chips.flatMap((c, i) => (c.hidden ? [entries[i]] : []));
   const changed = hidden.length !== overflowEntries.length || hidden.some((e, i) => e !== overflowEntries[i]);
   overflowEntries = hidden;
-  // 開いている「»」のメニューは、中身が変わったら閉じる
   if (!changed) return;
   if (openMenus[0]?.folderId === OVERFLOW) closeMenus(0);
   syncSelection();
@@ -221,13 +198,11 @@ function barItem(e) {
   if (e.kind === "folder") return folderMenuButton(e, "bm-chip folder", 0);
   const b = pickButton("bm-chip", "bookmark", e.id, () => toggleBookmark(e.id));
   b.title = e.title ? `${e.title}\n${e.url}` : e.url;
-  // タイトルが空のブックマークは、ブラウザと同じくファビコンだけ
   b.append(favicon(e.url));
   if (e.title) b.append(span("title", e.title));
   return b;
 }
 
-// フォルダのボタン(バーの上とメニューの中で共通)。level はこのボタンが開くメニューの階層
 function folderMenuButton(e, className, level) {
   const b = el("button", { type: "button", className });
   b.dataset.kind = "folder-menu";
@@ -239,19 +214,14 @@ function folderMenuButton(e, className, level) {
   return b;
 }
 
-// 押すとメニューを開くボタンの動き(フォルダと「»」で共通)
 function menuOpener(b, folderId, level) {
   const open = () => openMenu(folderId, b, level);
   let hoveredOpenAt = 0;
   b.addEventListener("click", () => {
-    // バーのフォルダは押すたびに開閉する。メニューの中のフォルダは開くだけ。
-    // ただし乗せただけで開いた直後のクリックでは閉じない(開いたものを押した瞬間に閉じてしまうため)
     const justHovered = Date.now() - hoveredOpenAt < 600;
     if (level === 0 && openMenus[0]?.folderId === folderId && !justHovered) closeMenus(0);
     else open();
   });
-  // ブラウザと同じく、メニューの中ではマウスを乗せただけでサブメニューを開く。
-  // バーの上でも、どれかのメニューを開いている間は乗せるだけで切り替える
   b.addEventListener("mouseenter", () => {
     if (level > 0 || (openMenus.length && openMenus[0].folderId !== folderId)) {
       open();
@@ -260,7 +230,7 @@ function menuOpener(b, folderId, level) {
   });
 }
 
-let openMenus = []; // [{ folderId, el, anchor }] 階層の浅い順
+let openMenus = [];
 
 function closeMenus(fromLevel) {
   for (const m of openMenus.splice(fromLevel)) m.el.remove();
@@ -284,12 +254,10 @@ function openMenu(folderId, anchor, level) {
       const b = pickButton("menu-item", "bookmark", e.id, () => toggleBookmark(e.id));
       b.title = e.url;
       b.append(favicon(e.url), span("title", e.title || e.url));
-      // ブックマークに乗ったら、それより深いサブメニューは閉じる(ブラウザと同じ)
       b.addEventListener("mouseenter", () => closeMenus(level + 1));
       menu.append(b);
     }
   }
-  // 「»」はフォルダではないので「すべて選択」を付けない
   const ids = descendantsOf.get(folderId) ?? [];
   if (ids.length) {
     menu.append(el("hr", { className: "menu-sep" }));
@@ -301,19 +269,15 @@ function openMenu(folderId, anchor, level) {
   $("menus").append(menu);
   openMenus.push({ folderId, el: menu, anchor });
 
-  // バーのフォルダは真下に、サブメニューは親メニューの右に出す。横にはみ出すなら反対側へ。
-  // 縦はブラウザと同じく常にバーより下に出し、収まらない分はメニューの中をスクロールさせる
-  // (上にずらすとバーに重なって、ほかのフォルダを押せなくなる)。
   const a = anchor.getBoundingClientRect();
   const w = menu.offsetWidth;
   let left, top;
   if (level === 0) {
     left = Math.min(a.left, innerWidth - w - 8);
-    top = anchor.closest(".bmbar").getBoundingClientRect().bottom + 2; // ボタンではなくバーの下端から出す
+    top = anchor.closest(".bmbar").getBoundingClientRect().bottom + 2;
   } else {
     const parent = openMenus[level - 1].el.getBoundingClientRect();
     left = parent.right + w > innerWidth - 8 ? parent.left - w : parent.right - 2;
-    // サブメニューは下に収まらなければ持ち上げるが、バーのすぐ下(最初のメニューの上端)より上には出さない
     const floor = parseFloat(openMenus[0].el.style.top);
     top = Math.max(floor, Math.min(a.top - 5, innerHeight - menu.offsetHeight - 8));
   }
@@ -323,7 +287,6 @@ function openMenu(folderId, anchor, level) {
   syncSelection();
 }
 
-// メニューの外を押す・Esc・スクロールで閉じる(メニューは position: fixed なので、スクロールするとずれる)
 document.addEventListener("mousedown", (ev) => {
   if (openMenus.length && !ev.target.closest(".bm-menu, .bm-chip.folder, .bmbar-more")) closeMenus(0);
 });
@@ -333,10 +296,6 @@ document.addEventListener("keydown", (ev) => {
 window.addEventListener("scroll", () => closeMenus(0));
 window.addEventListener("resize", () => closeMenus(0));
 
-// 選択状態を見た目に反映する。描き直すとメニューが閉じるので、今ある要素のクラスだけを書き換える。
-//   ブックマーク: 監視中は .selected(枠とハイライト)
-//   バーとメニューのフォルダ: 中(サブフォルダを含む)に監視中があれば .has-selected。「»」はしまったものの中にあれば
-//   メニューの「すべて選択」: 全部選択済みなら「すべて解除」に変える
 function syncSelection() {
   for (const node of document.querySelectorAll("#picker [data-kind], #menus [data-kind]")) {
     const { kind, id } = node.dataset;
@@ -359,7 +318,6 @@ function syncSelection() {
   renderSelectedList();
 }
 
-// 書き換える条件の切り替え。[ドメイン] [パス] の2択で、選んでいる方を塗る
 const MODE_BUTTONS = [
   { mode: "host", label: "ドメイン", title: "ドメインが変わったときだけ書き換える" },
   { mode: "any", label: "パス", title: "パスや # 以降を含め、URL が少しでも変わったら書き換える" },
@@ -386,7 +344,6 @@ function modeSwitch(id) {
   return group;
 }
 
-// 監視中のブックマークの一覧(バーと同じ並び)。右端に書き換える条件と ×
 function renderSelectedList() {
   const items = tree.filter((e) => e.kind === "bookmark" && watched.has(e.id));
   $("selectedHeading").textContent = `${items.length} 件を監視中`;
@@ -410,8 +367,6 @@ function renderSelectedList() {
     }),
   );
 }
-
-// ---- 更新履歴 ----
 
 const dateFormat = new Intl.DateTimeFormat("ja-JP", {
   month: "numeric",
@@ -450,8 +405,6 @@ function renderHistory(history) {
 }
 
 
-// ---- 読み込みと更新 ----
-
 async function refreshTree() {
   tree = await readTree();
   indexHierarchy();
@@ -459,8 +412,6 @@ async function refreshTree() {
   syncSelection();
 }
 
-// background が書いた変更(ブックマークの削除で監視が外れた・書き換えで履歴が増えた)を映す。
-// 保存を頼んでいる間の watched / modes は send() の最後の reconcile() に任せる
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (changes.history) renderHistory(changes.history.newValue ?? []);
@@ -478,7 +429,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-// ブックマークの変更でバーを作り直す(開いているメニューは閉じる)
 for (const event of ["onCreated", "onRemoved", "onChanged", "onMoved"]) {
   chrome.bookmarks[event].addListener(refreshTree);
 }

@@ -41,7 +41,6 @@ body {
   background: var(--bg);
 }
 
-/* バーを再現する監視の欄はブラウザの横幅いっぱいに広げ、ほかの欄は読みやすい幅にとどめる(左端はそろえる) */
 main {
   padding: 32px 24px;
 }
@@ -84,7 +83,6 @@ ul {
   list-style: none;
 }
 
-/* 見出しの行。右端に Undo / Redo */
 .watch-head {
   display: flex;
   align-items: center;
@@ -101,8 +99,6 @@ ul {
 .watch-actions > button {
   height: 34px;
 }
-
-/* ---- ボタン ---- */
 
 .button {
   padding: 6px 14px;
@@ -130,7 +126,6 @@ ul {
   opacity: 0.4;
 }
 
-/* 枠付きのアイコンボタン。ホバーで塗りつぶす(simple_memo と同じ) */
 .icon-btn {
   display: inline-flex;
   flex: 0 0 auto;
@@ -173,8 +168,6 @@ ul {
   margin-top: 16px;
 }
 
-/* ---- 共通 ---- */
-
 .title {
   min-width: 0;
   overflow: hidden;
@@ -200,8 +193,6 @@ ul {
   color: var(--muted);
 }
 
-/* ---- ブックマークバー(ブラウザのバーの再現) ---- */
-
 .bmbar {
   display: flex;
   align-items: flex-start;
@@ -212,7 +203,6 @@ ul {
   border-radius: 8px;
 }
 
-/* 1行に並べ、入りきらない分は options.js が隠して「»」にしまう */
 .bmbar-items {
   display: flex;
   flex: 1 1 auto;
@@ -237,7 +227,6 @@ ul {
   font-size: 15px;
 }
 
-/* その他のブックマーク等は右端(ブラウザと同じ) */
 .bmbar-rest {
   display: flex;
   flex: 0 0 auto;
@@ -288,7 +277,6 @@ ul {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-/* 中に選択中のブックマークがあるフォルダ */
 .bm-chip.has-selected,
 .menu-item.has-selected {
   border-color: var(--accent);
@@ -299,7 +287,6 @@ ul {
   color: var(--accent);
 }
 
-/* ドロップダウンのメニュー。サブメニューも同じ見た目 */
 .bm-menu {
   position: fixed;
   z-index: 10;
@@ -348,8 +335,6 @@ ul {
   color: var(--accent);
 }
 
-/* ---- 選択中のブックマーク ---- */
-
 .selected-section {
   margin-top: 28px;
 }
@@ -378,7 +363,6 @@ ul {
   flex: 1 1 0;
 }
 
-/* 書き換える条件。[ドメイン] [パス] をつなげた切り替えで、選んでいる方を塗る。高さは × のボタン(26px)とそろえる */
 .mode-switch {
   display: inline-flex;
   flex: 0 0 auto;
@@ -409,7 +393,7 @@ ul {
 }
 
 .mode-btn.active {
-  position: relative; /* 重ねた境目の線を選んだ側の色で見せる */
+  position: relative;
   color: var(--accent);
   background: var(--accent-tint);
   border-color: var(--accent);
@@ -421,7 +405,6 @@ ul {
   outline-offset: 1px;
 }
 
-/* 保存に失敗したとき(古い service worker のまま等)の知らせ */
 .save-error {
   margin: 0 0 12px;
   padding: 8px 12px;
@@ -434,7 +417,6 @@ ul {
   display: none;
 }
 
-/* Undo / Redo。押せないときは薄く */
 .icon-btn.history {
   min-width: 34px;
   color: var(--muted);
@@ -456,8 +438,6 @@ ul {
   padding: 12px 4px;
   color: var(--muted);
 }
-
-/* ---- 更新履歴 ---- */
 
 .history li {
   padding: 10px 0;

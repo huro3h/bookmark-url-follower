@@ -1,18 +1,13 @@
-// chrome.storage.local のスキーマと、書き換えるかどうかの判定。
-// watched / history を書き込むのは background.js だけ(直列化のため)。設定画面はメッセージで頼む。
-
 export const HISTORY_PER_BOOKMARK = 5;
 
 export const DEFAULTS = {
-  watched: [], // 監視するブックマークの ID。端末ごとに違う番号なので sync には置かない
-  history: [], // [{ id, bookmarkId, title, from, to, at, undoneAt? }] 新しい順
-  modes: {}, // { [bookmarkId]: "host" | "any" } 書き換える条件。ないものは DEFAULT_MODE
+  watched: [],
+  history: [],
+  modes: {},
 };
 
-// "host": ドメインが変わったときだけ(設定画面の [ドメイン]) / "any": URL が少しでも変わったら([パス])
 export const DEFAULT_MODE = "host";
 
-// 以前は条件が全体で1つ(mode)だった。"any" にしていたら、監視中でまだ条件のないブックマークに引き継ぐ
 export function migrateModes({ mode, watched = [], modes = {} }) {
   const next = { ...modes };
   if (mode === "any") for (const id of watched) next[id] ??= "any";
@@ -36,12 +31,10 @@ export function shouldFollow(from, to, mode) {
     return false;
   }
   if (b.protocol !== "http:" && b.protocol !== "https:") return false;
-  // "any" はフラグメント(# 以降)だけの違いも書き換える(ページの JS がハッシュを付け替えるサイトがある)
   if (mode === "any") return a.href !== b.href;
   return a.host !== b.host;
 }
 
-// ブックマークごとに新しい順で HISTORY_PER_BOOKMARK 件まで残す
 export function trimHistory(history) {
   const counts = new Map();
   return history.filter(({ bookmarkId }) => {

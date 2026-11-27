@@ -1,5 +1,3 @@
-// 拡張を読み込んだ Brave Nightly をバックグラウンドで起動し、リダイレクトでブックマークが書き換わるかを確かめる。
-// localhost と 127.0.0.1 を「別のドメイン」として使う。
 const http = require("http");
 const path = require("path");
 const { chromium } = require("playwright");
@@ -26,7 +24,6 @@ function startServer() {
       case "/meta":
         return html(`<meta http-equiv="refresh" content="0;url=${other}/moved-meta">`);
       case "/hash":
-        // separator.mayastudios.com と同じく、読み込むたびにハッシュをランダムに付け替える
         return html(`<script>location.replace("#k-" + crypto.randomUUID())</script>`);
       case "/spa":
         return html(`<script>history.replaceState(null, "", "/spa-home")</script>`);
@@ -34,7 +31,6 @@ function startServer() {
         res.writeHead(302, { location: `${other}/moved-fast` });
         return res.end();
       case "/chain":
-        // 302 で別のドメインへ → そこから JS ですぐ3つ目のドメインへ(*.localhost は Chrome が自分の PC に向ける)
         res.writeHead(302, { location: `${other}/chain-mid` });
         return res.end();
       case "/chain-mid":
@@ -76,7 +72,6 @@ function check(name, ok, detail = "") {
         make("unwatched", false),
       ]);
       await chrome.storage.local.set({ watched: list.filter((x) => x[2]).map((x) => x[1]) });
-      // フォルダのメニューと「このフォルダをすべて選択」を確かめるための、監視していないフォルダ
       const folder = await chrome.bookmarks.create({ parentId: "1", title: "dir" });
       const inner = await Promise.all(
         ["a", "b"].map((n) => chrome.bookmarks.create({ parentId: folder.id, title: `dir-${n}`, url: `${base}/dir-${n}` })),
@@ -87,7 +82,6 @@ function check(name, ok, detail = "") {
 
     const pages = {};
     for (const name of ["server", "js", "meta", "login", "unwatched"]) {
-      // 転送するページを直接 openPage すると、サイズ合わせの evaluate が遷移で壊れるので空のページから移る
       pages[name] = await b.openPage("about:blank", { width: W, height: H });
       await pages[name].goto(`${base}/${name}`);
     }
@@ -107,18 +101,15 @@ function check(name, ok, detail = "") {
 
     if (process.env.SHOT_DIR) await pages.server.screenshot({ path: path.join(process.env.SHOT_DIR, "toast.png") });
 
-    // 閉じた shadow DOM なので座標でクリックする(右下の「元に戻す」)
     const size = await pages.server.evaluate(() => [innerWidth, innerHeight]);
     await pages.server.mouse.click(size[0] - 16 - 14 - 30, size[1] - 16 - 12 - 12);
     await pages.server.waitForTimeout(500);
     check("トーストの「元に戻す」で戻る", (await urlOf(ids.server)) === `${base}/server`, await urlOf(ids.server));
 
-    // 戻した後にもう一度開くと、また書き換わる(ID で追い続けている)
     await pages.server.goto(`${base}/server`);
     await pages.server.waitForTimeout(3000);
     check("もう一度開くと再び追従", (await urlOf(ids.server)) === `${other}/moved-server`, await urlOf(ids.server));
 
-    // 書き換え後の URL でも監視が続く: 転送先がさらに移転した場合
     const options = await b.openPage(`chrome-extension://${new URL(sw.url()).host}/options.html`, { width: W, height: H });
     await options.waitForSelector(".history li .button");
     const rows = await options.locator(".history li").count();
@@ -134,7 +125,6 @@ function check(name, ok, detail = "") {
     check("設定画面の「元に戻す」で戻る", (await urlOf(ids.server)) === `${base}/server`, await urlOf(ids.server));
     check("戻し済み表示", (await options.locator(".history li .done").count()) === 2);
 
-    // バーのチップを押すと外れる → ↶ で戻る → ↷ でまた外れる
     await chip("server").click();
     await options.waitForTimeout(300);
     check("チップを押すと監視を外す", !(await watchedNow()).includes(ids.server));
@@ -146,12 +136,10 @@ function check(name, ok, detail = "") {
     await options.waitForTimeout(300);
     check("↷ でまた外れる", !(await watchedNow()).includes(ids.server));
 
-    // 監視を外すと書き換えない
     await pages.server.goto(`${base}/server`);
     await pages.server.waitForTimeout(3000);
     check("監視を外すと書き換えない", (await urlOf(ids.server)) === `${base}/server`, await urlOf(ids.server));
 
-    // フォルダのメニューから「すべて選択」
     await chip("dir").click();
     await options.locator(".bm-menu .select-all").click();
     await options.waitForTimeout(300);
@@ -163,12 +151,10 @@ function check(name, ok, detail = "") {
     if (process.env.SHOT_DIR) await options.screenshot({ path: path.join(process.env.SHOT_DIR, "options-menu.png") });
     await options.keyboard.press("Escape");
 
-    // 一覧の × で外す
     await options.locator(`.sel-row[data-key="${ids.inner[0]}"] .icon-btn`).click();
     await options.waitForTimeout(300);
     check("一覧の × で外す", !(await watchedNow()).includes(ids.inner[0]));
 
-    // ブックマークを消すと監視と履歴からも消える
     await sw.evaluate((id) => chrome.bookmarks.remove(id), ids.js);
     await options.waitForTimeout(300);
     const after = await sw.evaluate(async () => chrome.storage.local.get(["watched", "history"]));
@@ -180,7 +166,6 @@ function check(name, ok, detail = "") {
 
     if (process.env.SHOT_DIR) await options.screenshot({ path: path.join(process.env.SHOT_DIR, "options.png") });
 
-    // 同じ文書の中の URL の変化(ハッシュの付け替え・replaceState)は [パス] のブックマークだけ書き換える
     const same = await sw.evaluate(async (base) => {
       const hash = await chrome.bookmarks.create({ parentId: "1", title: "hash", url: `${base}/hash#k-original` });
       const spa = await chrome.bookmarks.create({ parentId: "1", title: "spa", url: `${base}/spa` });
@@ -198,7 +183,6 @@ function check(name, ok, detail = "") {
     check("[ドメイン]: ハッシュの付け替えは無視", (await urlOf(same.hash)) === `${base}/hash#k-original`, await urlOf(same.hash));
     check("[ドメイン]: replaceState は無視", (await urlOf(same.spa)) === `${base}/spa`, await urlOf(same.spa));
 
-    // 書き換える条件はブックマークごと: hash と spa だけ [パス] にする
     const modeBtn = (id, mode) => options.locator(`.sel-row[data-key="${id}"] .mode-btn[data-mode="${mode}"]`);
     check("新しく監視したものは [ドメイン]", (await modeBtn(same.hash, "host").getAttribute("aria-pressed")) === "true");
     await modeBtn(same.hash, "any").click();
@@ -214,21 +198,17 @@ function check(name, ok, detail = "") {
     check("[パス]: トーストが出る", await page.evaluate(() => !!document.getElementById("bookmark-url-follower-toast")));
     await visit(`${base}/spa`);
     check("[パス]: replaceState に追従", (await urlOf(same.spa)) === `${base}/spa-home`, await urlOf(same.spa));
-    // 書き換わった後の URL で開いても(ID で追っているので)また追従する
     await visit(hashed);
     const again = await urlOf(same.hash);
     check("書き換えた URL から開いても再び追従", again !== hashed && /#k-/.test(again), again);
 
-    // 素早く続けて押しても、最後に画面で見えている選択がそのまま保存される
     const names = ["meta", "login", "unwatched", "hash", "spa"];
     for (const name of names) await chip(name).click({ delay: 0 });
     await options.waitForTimeout(800);
     const shown = await options.$$eval(".bmbar .bm-chip.selected[data-kind=bookmark]", (els) => els.map((e) => e.dataset.id).sort());
-    // フォルダの中(dir-b)はバーのチップではないので比べない
     const stored = (await watchedNow()).filter((id) => !ids.inner.includes(id)).sort();
     check("連打しても画面と保存が一致", JSON.stringify(shown) === JSON.stringify(stored), `${shown} / ${stored}`);
 
-    // 古い service worker がメッセージを無視したとき(返事がない)は知らせて、保存されている状態に戻す
     const beforeFail = await watchedNow();
     await options.evaluate(() => {
       chrome.runtime.sendMessage = async () => undefined;
@@ -238,7 +218,6 @@ function check(name, ok, detail = "") {
     check("保存できないと知らせる", await options.locator("#saveError").isVisible());
     check("保存されている状態に戻す", ((await chip("login").getAttribute("class")).includes("selected")) === beforeFail.includes(ids.login));
 
-    // 着いたらすぐ書き換えてトーストを出す(以前は最後の遷移から2秒待っていた)
     const extra = await sw.evaluate(async (base) => {
       const make = (name) => chrome.bookmarks.create({ parentId: "2", title: name, url: `${base}/${name}` });
       const [fast, chain] = await Promise.all([make("fast"), make("chain")]);
@@ -254,7 +233,6 @@ function check(name, ok, detail = "") {
     check("トーストがすぐ出る(1 秒以内)", elapsed < 1000, `${elapsed}ms`);
     check("すぐ書き換わっている", (await urlOf(extra.fast)) === `${other}/moved-fast`, await urlOf(extra.fast));
 
-    // 何段も続く転送: 途中で一度書き換え、最終の URL に直す。履歴は1件、元に戻すと最初の URL へ
     await page.goto("about:blank");
     await page.goto(`${base}/chain`);
     await page.waitForTimeout(2500);

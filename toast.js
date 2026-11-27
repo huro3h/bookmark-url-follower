@@ -1,5 +1,3 @@
-// ページに差し込むトースト。scripting.executeScript の func として渡すので、
-// 外の変数や import を参照しない(関数の本体だけがシリアライズされてページで動く)。
 export function showToast({ titles, to, entryIds }) {
   const HOST_ID = "bookmark-url-follower-toast";
   const DISMISS_MS = 10000;

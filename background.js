@@ -1,24 +1,17 @@
 import { migrateModes, modeOf, shouldFollow, trimHistory } from "./store.js";
 import { showToast } from "./toast.js";
 
-// 転送先に着いたらすぐ書き換える。そのあと最後の遷移からこの時間は続きの転送を待ち、
-// 来たら同じ書き換えを最終の URL に直す(履歴は1件のまま、トーストも出し直す)
 const CHAIN_IDLE_MS = 2000;
 
-// タブごとの状態(service worker が止まれば消えるが、追跡は数秒で終わるので困らない)
-const pending = new Map(); // tabId -> Promise<{ url, ids } | null>  onBeforeNavigate で開始した遷移
-const chains = new Map(); // tabId -> { ids, from, to, applied, timer } 監視中のブックマークから始まった遷移
-//                           applied: Map<bookmarkId, 履歴の entry.id>  この連鎖で書き換えたもの
+const pending = new Map();
+const chains = new Map();
 
-// storage の読み書きを直列にする(複数のタブが同時に書き換えても履歴を取りこぼさない)
 let queue = Promise.resolve();
 function serial(fn) {
   const run = queue.then(fn);
   queue = run.catch(() => {});
   return run;
 }
-
-// --- 監視中のブックマークの URL → ID の表 ------------------------------------
 
 let urlIndex = null;
 
@@ -55,8 +48,6 @@ function collectIds(node) {
   return [node.id, ...(node.children ?? []).flatMap(collectIds)];
 }
 
-// --- 遷移の追跡 ----------------------------------------------------------------
-
 chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId, url }) => {
   if (frameId !== 0) return;
   pending.set(
@@ -72,8 +63,6 @@ chrome.webNavigation.onErrorOccurred.addListener(({ tabId, frameId }) => {
   if (frameId === 0) pending.delete(tabId);
 });
 
-// サーバのリダイレクト(301/302 など)は、元の URL では commit されず転送先の URL で1回だけ commit される。
-// JS や meta refresh の転送は、元の URL の commit の後に client_redirect 付きの commit が続く。
 chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, url, transitionQualifiers }) => {
   if (frameId !== 0) return;
   const start = pending.get(tabId);
@@ -85,7 +74,7 @@ chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, url, trans
     step(tabId);
     return;
   }
-  drop(tabId); // 利用者が自分で別のページへ移った
+  drop(tabId);
 
   const found = await start;
   if (!found) return;
@@ -93,9 +82,6 @@ chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, url, trans
   step(tabId);
 });
 
-// ハッシュだけの変化(location.hash / location.replace("#...")) と history.pushState / replaceState は
-// 同じ文書の中の移動なので onCommitted が来ない。連鎖の途中ならこれも転送先として追う
-// (ホストは変わらないので、書き換わるのは条件が "any" のブックマークだけ)
 function sameDocument({ tabId, frameId, url }) {
   const chain = frameId === 0 && chains.get(tabId);
   if (!chain) return;
@@ -114,13 +100,11 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   drop(tabId);
 });
 
-// 連鎖が進んだ: 今の URL で書き換える(または前の書き換えを直す)
 function step(tabId) {
   const chain = chains.get(tabId);
   keepAlive(tabId);
   const to = chain.to;
   serial(() => follow(chain, to)).then((entries) => {
-    // 書き換えている間に次の転送が来ていたら、通知はそちらの段に任せる
     if (entries.length && !movedOn(tabId, to)) notify(tabId, entries);
   });
 }
@@ -141,10 +125,6 @@ function drop(tabId) {
   chains.delete(tabId);
 }
 
-// --- 書き換えと元に戻す ----------------------------------------------------------
-
-// 書き換える条件はブックマークごと。同じ URL の監視が複数あれば、条件に合うものだけ書き換える。
-// 条件は連鎖の始まり(from)と今の URL(to)で見る。返すのは今回書き換えた・直した履歴
 async function follow(chain, to) {
   const { modes, history } = await chrome.storage.local.get({ modes: {}, history: [] });
   const entries = [];
@@ -153,7 +133,6 @@ async function follow(chain, to) {
     if (!shouldFollow(chain.from, to, modeOf(modes, id))) continue;
     const applied = chain.applied.has(id) && history.find((e) => e.id === chain.applied.get(id));
     if (applied) {
-      // この連鎖で書き換え済み: 最終の URL に直す。元に戻した後なら触らない
       if (applied.undoneAt || applied.to === to) continue;
       const [node] = await chrome.bookmarks.get(id).catch(() => []);
       if (node?.url !== applied.to) continue;
@@ -162,7 +141,7 @@ async function follow(chain, to) {
       entries.push(applied);
     } else {
       const [node] = await chrome.bookmarks.get(id).catch(() => []);
-      if (node?.url !== chain.from) continue; // 開いている間に手で直された
+      if (node?.url !== chain.from) continue;
       await chrome.bookmarks.update(id, { url: to });
       const entry = { id: crypto.randomUUID(), bookmarkId: id, title: node.title, from: chain.from, to, at: Date.now() };
       chain.applied.set(id, entry.id);
@@ -191,15 +170,11 @@ async function undo(entryIds) {
   return { restored };
 }
 
-// 設定画面は Undo / Redo やまとめて選択があるので、1件ずつではなく監視中の全体を送ってくる
-// 返事の { ok: true } は、設定画面が「保存できた」と確かめるためのもの(古い service worker が知らない
-// メッセージを黙って無視したときに、画面だけ選択済みに見えてしまうのを防ぐ)
 async function setWatched(ids) {
   await chrome.storage.local.set({ watched: ids });
   return { ok: true };
 }
 
-// 監視を外しても条件は残す(Undo で監視に戻したときに条件も戻るように)。消すのはブックマークが削除されたときだけ
 async function setMode(id, mode) {
   const { modes } = await chrome.storage.local.get({ modes: {} });
   await chrome.storage.local.set({ modes: { ...modes, [id]: mode } });
@@ -225,8 +200,6 @@ chrome.runtime.onInstalled.addListener(() =>
   }),
 );
 
-// --- 通知 ------------------------------------------------------------------------
-
 async function notify(tabId, entries) {
   const payload = {
     titles: entries.map((e) => e.title || e.to),
@@ -236,9 +209,7 @@ async function notify(tabId, entries) {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, func: showToast, args: [payload] });
   } catch {
-    // 差し込む途中で次の転送が始まって失敗した: 次の段がトーストを出すので何もしない
     if (movedOn(tabId, payload.to)) return;
-    // chrome:// やストアのページ、閉じたタブにはトーストを出せないので OS の通知にする
     chrome.notifications.create(`undo:${payload.entryIds.join(",")}`, {
       type: "basic",
       iconUrl: "icons/icon128.png",
@@ -254,8 +225,6 @@ chrome.notifications.onButtonClicked.addListener((notificationId) => {
   serial(() => undo(notificationId.slice(5).split(",")));
   chrome.notifications.clear(notificationId);
 });
-
-// --- メッセージ・アイコン ----------------------------------------------------------
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "undo") {

@@ -1,15 +1,8 @@
-// 手で挙動を見るためのデモサーバ。`npm run demo` で起動し、http://localhost:18790/ を開く。
-// 一覧のリンクをブックマークバーへドラッグして監視すると、開くたびに転送されてブックマークが書き換わる。
-//
-// 「開くたびに転送する」ために、転送先の URL にはトークンを入れる。発行したトークンは最初の1回だけページを返し、
-// 2回目以降(= 書き換わったブックマークから開いた)はまた新しいトークンへ転送する。
-// 知らないトークン(サーバを再起動した後など)も転送する。
-// ドメインの変化は v1.localhost, v2.localhost … を使う(Chrome は *.localhost を自分の PC に向ける)。
 const http = require("http");
 const crypto = require("crypto");
 
 const PORT = Number(process.env.PORT ?? 18790);
-const issued = new Set(); // 発行したが、まだページを返していないトークン
+const issued = new Set();
 let hostCounter = 0;
 
 const token = () => {
@@ -57,7 +50,6 @@ function redirect(res, location) {
   res.end();
 }
 
-// /<kind>/<token> のページを返すか、新しいトークンへ転送するか
 function landing(res, kind, t, render) {
   if (issued.delete(t)) return render();
   const target = kind === "path" ? `/path/${token()}` : `http://${nextHost()}/${kind}/${token()}`;
@@ -103,6 +95,5 @@ function handle(req, res) {
   res.end();
 }
 
-// localhost は IPv6(::1)と IPv4 のどちらで来るか分からないので両方で待つ。外からは繋がらないよう loopback だけ
 for (const host of ["127.0.0.1", "::1"]) http.createServer(handle).listen(PORT, host);
 console.log(`デモサーバ: http://localhost:${PORT}/`);
